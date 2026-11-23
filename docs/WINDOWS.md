@@ -114,6 +114,12 @@ produced finite embeddings for a synthetic 224-by-224 image on the CPU. These ar
 smoke tests, not quality or throughput benchmarks. HIP, SYCL and Metal were not
 built in this environment; those build checks remain required before review.
 
+On Windows GPUs, `STRATA_DS41_TRIM_UPLOAD_WS=1` is an optional experiment for limited system RAM, including UMA
+machines. After the dense weights and drafter finish uploading, the engine asks Windows to release pageable pages
+from its working set. The mappings stay valid; Windows reads pages back if needed. This does not change the weights
+or free the GPU buffers. It is off by default and has no effect on the CPU backend or other operating systems.
+Compare available RAM and response times on your PC before increasing `DS41_ARENA_GIB` to use the recovered space.
+
 On RTX Spark, CPU RAM and GPU allocations share physical memory. CUDA reports a
 combined dedicated/shared budget; `nvidia-smi` reports the dedicated carveout.
 Increasing that carveout leaves less memory for Windows and the expert arena.
