@@ -87,9 +87,10 @@ class PromptProfile(unittest.TestCase):
 class PromptBatch(unittest.TestCase):   # the prompt batch width on Windows
     ARGS = ["--arena-gib", "36", "--prompt-batch", "16384", "--rank", "x"]
 
-    def test_sweep_default_is_off_until_the_md5_gate(self):
-        self.assertEqual(L.PROMPT_SWEEP_PB, 0)
-        self.assertEqual(L.prompt_batch(self.ARGS, True, True, None, {}), (None, None))
+    def test_default_sweep_width_depends_on_host_ram(self):
+        for ram, width in ((64, 32768), (96, None)):
+            with self.subTest(ram=ram), patch.object(L, "total_ram_gib", return_value=ram):
+                self.assertEqual(L.prompt_batch(self.ARGS, True, True, None, {})[0], width)
 
     def test_file_tier_wide_raises_when_asked(self):
         pb, line = L.prompt_batch(self.ARGS, True, True, None, {"STRATA_PROMPT_SWEEP_PB": "32768"})
@@ -132,7 +133,8 @@ class PromptBatch(unittest.TestCase):   # the prompt batch width on Windows
         for v in ("abc", "-1", "1.5", "inf", "nan", "2147483648"):
             with self.assertRaises(SystemExit):
                 L.prompt_batch(self.ARGS, True, True, None, {"DS41_PROMPT_BATCH": v})
-        self.assertEqual(L.prompt_batch(self.ARGS, True, True, None, {"DS41_PROMPT_BATCH": " "}), (None, None))
+        self.assertEqual(L.prompt_batch(self.ARGS, True, True, None, {"DS41_PROMPT_BATCH": " "}),
+                         L.prompt_batch(self.ARGS, True, True, None, {}))
         self.assertEqual(L.prompt_batch(self.ARGS, True, True, None, {"DS41_PROMPT_BATCH": " ", "STRATA_PROMPT_SWEEP_PB": "32768"})[0], 32768)
 
     def test_file_tier_matches_the_profile(self):
@@ -159,7 +161,8 @@ class BigExpertMargins(unittest.TestCase):   # f096: bigger experts' headroom fo
             self.assertEqual(L.big_expert_margins(self.Q3, env), (None, None))
 
     def test_the_engine_reads_the_prompt_margin_only_on_the_prompt_path(self):
-        src = open(os.path.join(L.ROOT, "tools", "v41", "engine", "ds41_generate.cpp"), encoding="utf-8").read()
+        with open(os.path.join(L.ROOT, "tools", "v41", "engine", "ds41_generate.cpp"), encoding="utf-8") as source:
+            src = source.read()
         self.assertIn('k == "--prompt-margin"', src)
         # the slot budgets (load, seed) still read --vram-margin; the borrow / batch width / sweep read prompt_margin()
         self.assertEqual(src.count("a.prompt_margin()"), 4)
