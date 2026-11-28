@@ -4,6 +4,9 @@
 // q8_1_store / native_quantize_q8_1_kernel + q8_1_finite.hpp.
 #include "strata/kernels/cpu/q8_1_cpu.hpp"
 #include "strata/platform/cpu.hpp"
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 #include "strata/kernels/cpu/expert_layout.hpp"
 
 #include "ggml.h"
@@ -57,17 +60,30 @@ void q8_1_quant_row(const float* x, void* dst, int64_t n) {
         float s[32], amax = 0.0f;
         for (int i = 0; i < 32; ++i) { s[i] = x[i]; amax = std::max(amax, std::fabs(x[i])); }
         for (int o = 16; o > 0; o >>= 1) {
-            float t[32];
-            for (int i = 0; i < 32; ++i) t[i] = s[i] + s[i ^ o];
-            std::memcpy(s, t, sizeof s);
+            // Only the lower half contributes to lane zero in the remaining stages.
+            for (int i = 0; i < o; ++i) s[i] += s[i + o];
         }
         const float d = q8_1_finite(amax / 127.0f);
         int8_t* q = (int8_t*) (y + 4);
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        if (amax == 0.0f) {
+            std::memset(q, 0, 32);
+        } else {
+            for (int i = 0; i < 32; i += 8) {
+                const auto scale = vdupq_n_f32(d);
+                const auto lo = vcvtaq_s32_f32(vdivq_f32(vld1q_f32(x + i), scale));
+                const auto hi = vcvtaq_s32_f32(vdivq_f32(vld1q_f32(x + i + 4), scale));
+                const auto bytes = vqmovn_s16(vcombine_s16(vqmovn_s32(lo), vqmovn_s32(hi)));
+                vst1_s8(q + i, vmax_s8(bytes, vdup_n_s8(-127)));
+            }
+        }
+#else
         for (int i = 0; i < 32; ++i) {
             if (amax == 0.0f) { q[i] = 0; continue; }
             const float v = std::round(x[i] / d);   // roundf: half away from zero, as the card's roundf
             q[i] = (int8_t) (v > 127.0f ? 127.0f : v < -127.0f ? -127.0f : v);
         }
+#endif
         const uint16_t hd = ggml_fp32_to_fp16(d), hs = ggml_fp32_to_fp16(q8_1_finite(s[0]));
         std::memcpy(y, &hd, 2);
         std::memcpy(y + 2, &hs, 2);

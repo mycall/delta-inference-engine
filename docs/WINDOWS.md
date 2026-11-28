@@ -56,6 +56,12 @@ build-win.bat
 
 ### Windows on ARM64 (RTX Spark)
 
+With `STRATA_CPU_Q8_1=1`, the native ARM64 quantizer uses NEON to round and pack eight
+activations at a time. On a Windows RTX Spark N1X, the median time for one 4,096-value
+row fell from 12.20 to 2.36 microseconds. Run `test_ds41_q8_1.exe --bench-quant`
+in the release build directory to repeat the single-thread kernel benchmark. The
+comparison used ten samples per binary, 20,000 rows each, in before/after/after/before order.
+
 `build-ds41.bat` detects native Windows ARM64, including an x64 shell running under
 emulation, and builds into `build-ds41-arm64`. This path enables the experimental
 `STRATA_ARM64` CMake option. The x86 portable and compatibility builds cannot be used

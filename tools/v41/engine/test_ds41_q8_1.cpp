@@ -6,6 +6,7 @@
 //                             values (summed in double) on synthetic rows at DeepSeek-V4.1-Flash's shapes (4096 / 2048),
 //                             1..8 tokens; and, for scale, how far the default Q8_K dot (ggml-cpu) is from that
 //   test_ds41_q8_1 --bench    one thread: an expert's gate+up rows (IQ2_XXS, IQ1_S; 2 x 2048 x 4096) and down rows
+//   test_ds41_q8_1 --bench-quant    single-thread activation quantization, microseconds per 4096-value row
 //                             (Q2_K; 4096 x 2048) at 1 / 2 / 4 / 8 tokens - q8_1 vs the default kernels, ms per expert
 //   STRATA_CPU_Q8_1=1 test_ds41_q8_1 --native
 //                             the engine's entry points with the switch on: native_quant_act / native_gu_rows /
@@ -252,6 +253,10 @@ int parity() {
     {
         std::vector<float> x;
         gen_x(4096, x);
+        // A unit scale makes the positive and negative half steps exact.
+        x[0] = 127.0f;
+        x[1] = 0.5f;
+        x[2] = -0.5f;
         for (int i = 0; i < 32; ++i) x[(size_t) (64 + i)] = 0.0f;   // an all-zero block
         std::vector<uint8_t> q(kc::q8_1_row_bytes(4096));
         kc::q8_1_quant_row(x.data(), q.data(), 4096);
@@ -265,6 +270,11 @@ int parity() {
             if (std::fabs(h2f(yb + 2) - sum) > 1e-2 * std::max(1.0f, std::fabs(sum))) { ++fails; std::printf("FAIL quant: block %d sum\n", b); }
             for (int i = 0; i < 32; ++i) {
                 const double e = std::fabs((double) d * (int8_t) yb[4 + i] - x[(size_t) (32 * b + i)]);
+                const int expected = amax == 0 ? 0 : (int) std::round(x[32 * b + i] / (amax / 127.0f));
+                if ((int8_t) yb[4 + i] != expected) {
+                    ++fails;
+                    std::printf("FAIL quant: block %d lane %d expected %d\n", b, i, expected);
+                }
                 worst = std::max(worst, amax > 0 ? e / ((double) amax / 127.0) : e);
             }
         }
@@ -462,6 +472,17 @@ int native_check() {
 int main(int argc, char** argv) {
     ggml_cpu_init();
     const std::string mode = argc > 1 ? argv[1] : "";
+    if (mode == "--bench-quant") {
+        std::vector<float> x(4096);
+        for (auto& v : x) v = uni(-8.f, 8.f);
+        std::vector<uint8_t> q(kc::q8_1_row_bytes(x.size()));
+        for (int run = 0; run < 5; ++run) {
+            const auto start = std::chrono::steady_clock::now();
+            for (int i = 0; i < 20000; ++i) kc::q8_1_quant_row(x.data(), q.data(), x.size());
+            std::printf("4096-value Q8_1 row: %.3f us\n", ms_since(start) / 20.0);
+        }
+        return 0;
+    }
     if (mode == "--bench") return bench();
     if (mode == "--native") {
         const int f = native_check();
