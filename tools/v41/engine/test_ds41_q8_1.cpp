@@ -17,6 +17,7 @@
 #include "strata/kernels/cpu/native_expert.hpp"
 #include "strata/kernels/cpu/expert.hpp"   // MAXT
 #include "strata/kernels/cpu/iq_avx2.hpp"
+#include "strata/platform/cpu.hpp"
 #include "strata/kernels/cpu/expert_layout.hpp"
 
 #include "ggml.h"
@@ -364,6 +365,7 @@ int bench() {
                 // the default: the AVX-2 multi-token kernel where the engine takes it (IQ2_XXS from 2 tokens), else
                 // ggml-cpu's dot per token (IQ1_S, Q2_K, one token) - native_gu_rows' / native_down_rows' own choice
                 t0 = std::chrono::steady_clock::now();
+#if STRATA_CPU_X86
                 if (b.gu && b.type != 19 && nt >= 2 && kc::cpu_avx2_ok()) {
                     // iq256_gu_rows reads gate at blob and up at blob + up_off: one buffer, gate then up
                     static std::vector<uint8_t> GU;
@@ -373,7 +375,9 @@ int bench() {
                     t0 = std::chrono::steady_clock::now();
                     kc::iq256_gu_rows(b.type, GU.data(), rb, W.size(), b.n, ak, nt, po, 0, b.rows,
                                       std::numeric_limits<float>::infinity());
-                } else {
+                } else
+#endif
+                {
                     const auto dot = ggml_get_type_traits_cpu((ggml_type) b.type)->vec_dot;
                     for (int rr = 0; rr < b.rows; ++rr)
                         for (int t = 0; t < nt; ++t) {

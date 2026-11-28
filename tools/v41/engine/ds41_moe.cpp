@@ -3003,7 +3003,7 @@ static void ipf_feeder(IdlePf* P) {
     auto spin = [&] {
         lk.unlock();
 #if defined(_MSC_VER)
-        for (int i = 0; i < 64; ++i) _mm_pause();
+        for (int i = 0; i < 64; ++i) strata::platform::spin_pause();
 #endif
         std::this_thread::yield();
         lk.lock();
